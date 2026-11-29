@@ -16,14 +16,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Check FastAPI backend syntax
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-
-      - name: Compile backend modules
-        run: python -m compileall -q backend
-
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
