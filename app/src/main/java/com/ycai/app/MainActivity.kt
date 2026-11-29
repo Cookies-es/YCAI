@@ -125,8 +125,7 @@ private fun HomeScreen(onOpenModel: () -> Unit, onOpenChat: () -> Unit) {
             Column {
                 Text("ТВОЯ МОДЕЛЬ. С НУЛЯ.", color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
                 Spacer(Modifier.height(8.dp))
-                Text("YCAI начинает
-с чистого листа.", color = White, fontSize = 31.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold)
+                Text("YCAI начинает с чистого листа.", color = White, fontSize = 31.sp, lineHeight = 37.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 Text("Собственная архитектура, собственные веса и свой процесс обучения. Без чужих AI API и предобученных моделей.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
             }
