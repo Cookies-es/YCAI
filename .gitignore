@@ -5,3 +5,12 @@ local.properties
 build/
 **/build/
 *.iml
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+checkpoints/*.pt
+checkpoints/*.pth
+checkpoints/*.bin
+datasets/raw/*.txt
+datasets/processed/*.txt
