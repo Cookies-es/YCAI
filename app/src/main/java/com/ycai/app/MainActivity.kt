@@ -113,7 +113,7 @@ private fun YCAIChat() {
                             scope.launch {
                                 try {
                                     val answer = withContext(Dispatchers.Default) {
-                                        model?.generate(prompt).orEmpty()
+                                        YcaiConversation.quickReply(prompt) ?: model?.generate(prompt).orEmpty()
                                     }
                                     messages.add(Message(answer.ifBlank { "Модель пока не смогла сформировать ответ." }, false))
                                 } catch (error: Exception) {
