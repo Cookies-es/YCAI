@@ -1,0 +1,1 @@
+Generated training and validation corpora are created here by `python -m training.prepare_corpus`. Do not commit large corpora or private material. Keep `provenance.json` with every exported model so its training sources and licenses remain auditable.
