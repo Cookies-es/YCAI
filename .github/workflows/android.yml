@@ -24,7 +24,7 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install CPU-only model dependencies
         run: |
-          pip install pytest
+          pip install 'pytest>=8,<9' 'fastapi>=0.115,<1'
           pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3'
       - name: Test original YCAI model core
         env:
