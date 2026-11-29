@@ -24,9 +24,9 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - name: Install CPU-only model dependencies
         run: |
-          pip install 'pytest>=8,<9' 'fastapi>=0.115,<1'
+          pip install 'pytest>=8,<9'
           pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3'
-      - name: Test original YCAI model core
+      - name: Test YCAI model core
         env:
           PYTHONPATH: .
         run: python -m pytest -q
@@ -49,11 +49,12 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
+      - name: Compile Android debug APK
         run: gradle assembleDebug
-      - name: Upload APK
+      - name: Upload APK only when the exported model is present
+        if: hashFiles('app/src/main/assets/ycai-small.onnx') != ''
         uses: actions/upload-artifact@v4
         with:
-          name: YCAI-debug-apk
+          name: YCAI-debug-apk-with-model
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
