@@ -9,7 +9,7 @@ YCAI is an experimental language-model project with an Android client and an ori
 - Training, checkpoint save/load, and local text generation are implemented in Python/PyTorch.
 - No pretrained model weights or external AI API are used by the training core.
 - This is an early research prototype, not a capable general-purpose assistant. A small randomly initialized model will initially produce low-quality text.
-- The Android app still contains legacy llama.cpp/GGUF integration and has not yet been connected to YCAI's own checkpoint format. Do not treat the current APK as proof that the original model runs on Android.
+- The legacy llama.cpp/GGUF integration has been removed. The Android app is currently an honest project dashboard; native inference for YCAI checkpoints is a later milestone.
 
 ## Quick start
 
