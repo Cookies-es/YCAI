@@ -54,7 +54,7 @@ jobs:
             --batches 10 --batch-size 2 --device cpu
       - name: Generate a sample
         run: |
-          python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Объясни, что такое искусственный интеллект:" --max-new-tokens 120
+          python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Объясни, что такое искусственный интеллект:" --tokens 120
       - name: Upload trained checkpoint and provenance
         uses: actions/upload-artifact@v4
         with:
