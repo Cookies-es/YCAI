@@ -2,6 +2,8 @@
 """Stream a bounded, openly licensed Russian educational subset from Hugging Face."""
 import argparse
 import hashlib
+import os
+import sys
 from pathlib import Path
 
 def main():
@@ -67,3 +69,9 @@ def main():
 
 if __name__ == "__main__":
     main()
+    # Hugging Face native background threads can crash CPython during interpreter
+    # finalization after a successful stream. All files are flushed above; exit
+    # without running unsafe native teardown. Errors still use normal exceptions.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    os._exit(0)
