@@ -38,17 +38,20 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3'
           pip install 'datasets>=3,<5' 'pyarrow>=17,<24'
       - name: Stream a bounded CC0 Russian educational corpus
+        env:
+          MAX_CORPUS_MB: ${{ inputs.max_corpus_mb || '12' }}
         run: |
-          python -m training.download_hf_corpus --max-bytes "$((${{ inputs.max_corpus_mb }} * 1000000))"
+          python -m training.download_hf_corpus --max-bytes "$((MAX_CORPUS_MB * 1000000))"
       - name: Train YCAI from random initialization
         env:
           OMP_NUM_THREADS: "2"
           MKL_NUM_THREADS: "2"
+          TRAIN_STEPS: ${{ inputs.steps || '300' }}
         run: |
           python -m training.pretrain \
             --data datasets/processed/corpus.txt \
             --out checkpoints/ycai-small.pt \
-            --steps "${{ inputs.steps }}" \
+            --steps "$TRAIN_STEPS" \
             --batch-size 4 --seq-len 64 --d-model 64 --layers 2 --heads 2 \
             --save-every 100 --device cpu
       - name: Evaluate on held-out documents
