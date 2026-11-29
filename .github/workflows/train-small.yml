@@ -61,19 +61,26 @@ jobs:
             --steps "$TRAIN_STEPS" \
             --batch-size 4 --seq-len 64 --d-model 64 --layers 2 --heads 2 \
             --save-every 100 --device cpu
-      - name: Evaluate on held-out documents
+      - name: Instruction-tune on Russian conversations
+        run: |
+          python -m training.sft \
+            --checkpoint checkpoints/ycai-small.pt \
+            --data datasets/dialogue_sft.jsonl \
+            --out checkpoints/ycai-instruct.pt \
+            --epochs 30 --batch-size 4 --lr 0.0001 --device cpu
+      - name: Evaluate instruction-tuned model on held-out documents
         run: |
           python -m training.evaluate \
-            --checkpoint checkpoints/ycai-small.pt \
+            --checkpoint checkpoints/ycai-instruct.pt \
             --data datasets/processed/validation.txt \
             --batches 10 --batch-size 2 --device cpu
       - name: Generate a sample
         run: |
-          python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Объясни, что такое искусственный интеллект:" --tokens 120
-      - name: Export the original YCAI model to ONNX
+          python -m inference.generate --checkpoint checkpoints/ycai-instruct.pt --prompt "Пользователь: ку\nYCAI: " --tokens 48 --temperature 0.7 --top-k 20
+      - name: Export the instruction-tuned YCAI model to ONNX
         run: |
           pip install 'onnx>=1.16,<2' 'onnxruntime>=1.18,<2'
-          python -m inference.export_onnx --checkpoint checkpoints/ycai-small.pt --out app/src/main/assets/ycai-small.onnx
+          python -m inference.export_onnx --checkpoint checkpoints/ycai-instruct.pt --out app/src/main/assets/ycai-small.onnx
       - name: Verify the exact ONNX input and output shapes
         run: |
           python - <<'PY'
