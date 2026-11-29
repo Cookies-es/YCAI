@@ -22,10 +22,14 @@ jobs:
           python-version: '3.11'
           cache: pip
           cache-dependency-path: requirements-dev.txt
-      - name: Install model dependencies
-        run: pip install -r requirements-dev.txt
+      - name: Install CPU-only model dependencies
+        run: |
+          pip install pytest
+          pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3'
       - name: Test original YCAI model core
-        run: pytest -q
+        env:
+          PYTHONPATH: .
+        run: python -m pytest -q
 
   android-build:
     runs-on: ubuntu-latest
