@@ -5,6 +5,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -213,7 +214,7 @@ private fun ChatPage() {
 private fun SuggestionCard(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, subtitle: String, tint: Color) {
     Row(
         Modifier.fillMaxWidth().padding(top = 9.dp).clip(RoundedCornerShape(16.dp))
-            .background(Surface).borderStroke(Stroke, 16.dp).padding(13.dp),
+            .background(Surface).border(1.dp, Stroke, RoundedCornerShape(16.dp)).padding(13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(Modifier.size(37.dp).clip(RoundedCornerShape(12.dp)).background(tint.copy(alpha = .13f)), contentAlignment = Alignment.Center) {
@@ -227,9 +228,6 @@ private fun SuggestionCard(icon: androidx.compose.ui.graphics.vector.ImageVector
         Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Muted, modifier = Modifier.size(18.dp))
     }
 }
-
-private fun Modifier.borderStroke(color: Color, radius: Int): Modifier =
-    this.then(Modifier.clip(RoundedCornerShape(radius.dp)).background(Color.Transparent))
 
 @Composable
 private fun ComposerDisabled() {
