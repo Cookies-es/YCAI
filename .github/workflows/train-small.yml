@@ -1,0 +1,67 @@
+name: YCAI small from-scratch training
+
+on:
+  workflow_dispatch:
+    inputs:
+      steps:
+        description: "Training steps (keep small on CPU)"
+        required: true
+        default: "300"
+      max_corpus_mb:
+        description: "Maximum streamed corpus size in MB"
+        required: true
+        default: "12"
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+      - name: Install CPU training dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install 'torch>=2.2,<3' 'datasets>=3,<5' 'pyarrow>=17,<24'
+      - name: Stream a bounded CC0 Russian educational corpus
+        run: |
+          python -m training.download_hf_corpus --max-bytes "$((${{ inputs.max_corpus_mb }} * 1000000))"
+      - name: Train YCAI from random initialization
+        env:
+          OMP_NUM_THREADS: "2"
+          MKL_NUM_THREADS: "2"
+        run: |
+          python -m training.pretrain \
+            --data datasets/processed/corpus.txt \
+            --out checkpoints/ycai-small.pt \
+            --steps "${{ inputs.steps }}" \
+            --batch-size 4 --seq-len 64 --d-model 64 --layers 2 --heads 2 \
+            --save-every 100 --device cpu
+      - name: Evaluate on held-out documents
+        run: |
+          python -m training.evaluate \
+            --checkpoint checkpoints/ycai-small.pt \
+            --data datasets/processed/validation.txt \
+            --batches 10 --batch-size 2 --device cpu
+      - name: Generate a sample
+        run: |
+          python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Объясни, что такое искусственный интеллект:" --max-new-tokens 120
+      - name: Upload trained checkpoint and provenance
+        uses: actions/upload-artifact@v4
+        with:
+          name: YCAI-first-trained-checkpoint
+          path: |
+            checkpoints/ycai-small.pt
+            checkpoints/ycai-small.tokenizer.json
+            datasets/processed/source.txt
+          if-no-files-found: error
+          retention-days: 30
