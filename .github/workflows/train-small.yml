@@ -40,6 +40,8 @@ jobs:
       - name: Stream a bounded CC0 Russian educational corpus
         env:
           MAX_CORPUS_MB: ${{ inputs.max_corpus_mb || '12' }}
+          HF_HUB_DISABLE_XET: "1"
+          HF_HUB_DISABLE_TELEMETRY: "1"
         run: |
           python -m training.download_hf_corpus --max-bytes "$((MAX_CORPUS_MB * 1000000))"
       - name: Train YCAI from random initialization
