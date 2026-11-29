@@ -5,6 +5,7 @@ on:
     branches: ["master"]
     paths:
       - ".github/workflows/train-small.yml"
+      - "training/download_hf_corpus.py"
   workflow_dispatch:
     inputs:
       steps:
