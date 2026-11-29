@@ -47,6 +47,33 @@ The repository intentionally contains no scraped corpus, private conversations, 
 - Android inference using the native YCAI checkpoint format is not implemented yet.
 - Large-scale pretraining requires suitable GPU compute and a substantial curated corpus; the current small model is for validating the training pipeline.
 
+
+## Instruction tuning
+
+The repository now includes a supervised instruction-tuning stage. It expects reviewed JSONL rows with `instruction` and `response` fields:
+
+```bash
+python -m training.sft --checkpoint checkpoints/ycai-pretrained.pt --data datasets/instructions/train.jsonl --out checkpoints/ycai-instruct.pt
+```
+
+This stage requires a valid pretrained YCAI checkpoint. It does not create useful language ability from random weights by itself. Keep validation examples separate from training examples and evaluate them independently.
+
+## Inference API (deployment scaffold)
+
+Install `requirements-server.txt`, place a trained checkpoint at `checkpoints/ycai-instruct.pt`, and configure a long random secret as `YCAI_API_KEY`:
+
+```bash
+pip install -r requirements-server.txt
+YCAI_CHECKPOINT=checkpoints/ycai-instruct.pt YCAI_API_KEY='replace-with-a-long-random-secret' uvicorn api.server:app --host 0.0.0.0 --port 8000
+```
+
+- `GET /health` reports whether a checkpoint loaded.
+- `POST /v1/generate` requires `Authorization: Bearer <key>`.
+- The API deliberately returns HTTP 503 when no trained checkpoint or API key is configured.
+- Do not expose this service publicly without HTTPS termination, secret management, request limits, monitoring, and an abuse-response plan.
+
+A Dockerfile is included as a starting point. The repository does not contain trained weights, a training corpus, hosting credentials, or a deployed public endpoint. Therefore this is not yet a publicly usable AI service.
+
 ## Android build
 
 The Android app is built by GitHub Actions. Its existing native inference integration is legacy and will be replaced only after the Python model/checkpoint format is stable and tested.
