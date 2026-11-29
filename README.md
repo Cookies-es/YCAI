@@ -26,6 +26,7 @@ Prepare a UTF-8 text corpus you have permission to use, then train from random i
 
 ```bash
 python -m training.pretrain --data path/to/corpus.txt --steps 1000
+python -m training.evaluate --checkpoint checkpoints/ycai-small.pt --data path/to/validation.txt
 python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Привет"
 ```
 
