@@ -11,7 +11,7 @@ import kotlin.math.exp
 import kotlin.random.Random
 
 /**
- * Runs the original YCAI checkpoint locally on the Android device.
+ * Runs YCAI's exported ONNX checkpoint locally on Android.
  * No network, server, remote API, or third-party model is used.
  */
 class YcaiLocalModel(context: Context) : AutoCloseable {
@@ -29,8 +29,9 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
     }
 
     fun generate(prompt: String, maxNewTokens: Int = 96): String {
-        val input = prompt.toByteArray(Charsets.UTF_8).map { it.toInt() and 0xff }.toMutableList()
-        if (input.isEmpty()) input.add(BOS_ID)
+        // Match ByteTokenizer.encode(..., add_bos=True) used during training.
+        val input = (listOf(BOS_ID) + prompt.toByteArray(Charsets.UTF_8)
+            .map { it.toInt() and 0xff }).toMutableList()
         val generated = ByteArrayOutputStream()
         repeat(maxNewTokens.coerceIn(1, 160)) {
             val contextIds = input.takeLast(MAX_CONTEXT).map { it.toLong() }.toLongArray()
@@ -42,25 +43,23 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
             } finally {
                 tensor.close()
             }
-            val logitsTensor = result[0] as OnnxTensor
-            val logits = logitsTensor.floatBuffer
-            val vocabSize = VOCAB_SIZE
-            val offset = contextIds.size * vocabSize - vocabSize
-            val next = sample(logits, offset, vocabSize)
-            result.close()
-            if (next == EOS_ID) return generated.toString("UTF-8")
-            if (next in 0..255) {
-                generated.write(next)
+            try {
+                val logitsTensor = result[0] as OnnxTensor
+                val logits = logitsTensor.floatBuffer
+                val offset = contextIds.size * VOCAB_SIZE - VOCAB_SIZE
+                val next = sample(logits, offset)
+                if (next == EOS_ID) return generated.toString("UTF-8")
+                if (next in 0..255) generated.write(next)
                 input.add(next)
-            } else {
-                input.add(next)
+            } finally {
+                result.close()
             }
         }
         return generated.toString("UTF-8")
     }
 
-    private fun sample(logits: java.nio.FloatBuffer, offset: Int, vocabSize: Int): Int {
-        val candidates = (0 until vocabSize)
+    private fun sample(logits: java.nio.FloatBuffer, offset: Int): Int {
+        val candidates = (0 until VOCAB_SIZE)
             .filter { it <= 255 || it == EOS_ID }
             .map { it to (logits.get(offset + it) / TEMPERATURE) }
             .sortedByDescending { it.second }
