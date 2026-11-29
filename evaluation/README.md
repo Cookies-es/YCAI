@@ -1,0 +1,1 @@
+Evaluation reports are generated with `python -m training.evaluate_responses --checkpoint checkpoints/ycai-instruct.pt`. Review every response manually against its `review_criteria`, then record `human_review` and `passed`. These starter cases are not a certification suite and must be expanded before public release.
