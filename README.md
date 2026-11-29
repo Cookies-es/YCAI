@@ -44,7 +44,7 @@ The repository intentionally contains no scraped corpus, private conversations, 
 
 - The byte tokenizer is simple and inefficient compared with a trained subword tokenizer.
 - There is not yet a full instruction-tuning or preference-optimization pipeline.
-- Android inference using the native YCAI checkpoint format is not implemented yet.
+- Android runs an exported ONNX copy of the original YCAI checkpoint locally; model quality remains experimental and must be evaluated separately.
 - Large-scale pretraining requires suitable GPU compute and a substantial curated corpus; the current small model is for validating the training pipeline.
 
 
@@ -98,3 +98,4 @@ Run `python -m training.evaluate_responses --checkpoint checkpoints/ycai-instruc
 ## Android server connection
 
 The Android chat now accepts a server HTTPS URL and API key on the chat screen. The key is kept in screen memory only and is not embedded in the APK. The app can connect only after you deploy the API and install a trained checkpoint. The current API key is a single shared server secret, suitable only for controlled testing behind HTTPS; a public multi-user launch still needs per-user authentication, abuse controls, monitoring, privacy disclosures, and a production security review.
+\n\n## Local inference architecture\n\n`inference/export_onnx.py` exports only the logits of the original PyTorch `YCAITransformer`. `app/src/main/java/com/ycai/app/YcaiLocalModel.kt` performs byte-token encoding, autoregressive sampling, and ONNX inference directly on Android. No model is downloaded at runtime. The first tokenizer is UTF-8 byte-level and is intentionally simple; improve tokenization and training data before expecting fluent Russian conversation.\n
