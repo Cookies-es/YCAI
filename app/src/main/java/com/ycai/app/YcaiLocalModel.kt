@@ -33,7 +33,7 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
         if (input.isEmpty()) input.add(BOS_ID)
         val generated = ByteArrayOutputStream()
         repeat(maxNewTokens.coerceIn(1, 160)) {
-            val contextIds = input.takeLast(MAX_CONTEXT).toLongArray()
+            val contextIds = input.takeLast(MAX_CONTEXT).map { it.toLong() }.toLongArray()
             val tensor = OnnxTensor.createTensor(
                 environment, LongBuffer.wrap(contextIds), longArrayOf(1, contextIds.size.toLong())
             )
