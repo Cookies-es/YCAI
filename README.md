@@ -77,3 +77,24 @@ A Dockerfile is included as a starting point. The repository does not contain tr
 ## Android build
 
 The Android app is built by GitHub Actions. Its existing native inference integration is legacy and will be replaced only after the Python model/checkpoint format is stable and tested.
+
+## Audited corpus preparation
+
+Prepare source text files under `datasets/raw/`, then create `datasets/manifest.jsonl` using the schema in `datasets/manifest.example.jsonl`. The corpus builder accepts only the explicitly allow-listed licenses, rejects missing source metadata, deduplicates documents, splits at document level, and writes a provenance manifest:
+
+```bash
+python -m training.prepare_corpus --manifest datasets/manifest.jsonl --out-dir datasets/processed
+python -m training.pretrain --data datasets/processed/corpus.txt --out checkpoints/ycai-small.pt
+python -m training.evaluate --checkpoint checkpoints/ycai-small.pt --data datasets/processed/validation.txt
+python -m training.sft --checkpoint checkpoints/ycai-small.pt --data datasets/instructions/train.jsonl --out checkpoints/ycai-instruct.pt
+```
+
+Do not treat a dataset as usable just because it is downloadable. Check the dataset card and the license of every source, preserve attribution, exclude private or personal data, and keep a separate validation set. The example manifest is a template, not an included training corpus.
+
+## Human-reviewed quality and safety evaluation
+
+Run `python -m training.evaluate_responses --checkpoint checkpoints/ycai-instruct.pt`. This creates `evaluation/report.jsonl` with model responses and review criteria. A human must fill `human_review` and `passed`; the script deliberately does not claim that an automatic keyword check proves safety or quality. Do not publish a model until the report has been reviewed and known failures are fixed.
+
+## Android server connection
+
+The Android chat now accepts a server HTTPS URL and API key on the chat screen. The key is kept in screen memory only and is not embedded in the APK. The app can connect only after you deploy the API and install a trained checkpoint. The current API key is a single shared server secret, suitable only for controlled testing behind HTTPS; a public multi-user launch still needs per-user authentication, abuse controls, monitoring, privacy disclosures, and a production security review.
