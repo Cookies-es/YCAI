@@ -33,11 +33,12 @@ class SFTDataset(Dataset):
             answer = self.tokenizer.encode(response.strip(), add_eos=True)
             # Always preserve BOS so the first response byte remains a supervised target.
             if len(answer) >= max_seq_len:
-                answer = answer[:max_seq_len - 1]
+                answer = answer[:max_seq_len - 2] + [self.tokenizer.eos_id]
                 prefix = [self.tokenizer.bos_id]
             else:
                 room = max_seq_len - len(answer)
-                prefix = [self.tokenizer.bos_id] + prompt_ids[-max(0, room - 1):]
+                tail_count = max(0, room - 1)
+                prefix = [self.tokenizer.bos_id] + (prompt_ids[-tail_count:] if tail_count else [])
             ids = prefix + answer
             labels = [-100] * len(prefix) + answer
             self.examples.append((ids, labels))
