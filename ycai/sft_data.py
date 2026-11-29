@@ -29,14 +29,15 @@ class SFTDataset(Dataset):
                 raise ValueError(f"Line {line_no}: instruction must be a non-empty string")
             if not isinstance(response, str) or not response.strip():
                 raise ValueError(f"Line {line_no}: response must be a non-empty string")
-            prefix = self.tokenizer.encode("Пользователь: " + instruction.strip() + "\nYCAI: ")
+            prompt_ids = self.tokenizer.encode("Пользователь: " + instruction.strip() + "\nYCAI: ")
             answer = self.tokenizer.encode(response.strip(), add_eos=True)
-            # Keep the end of long prompts but never truncate the supervised answer.
+            # Always preserve BOS so the first response byte remains a supervised target.
             if len(answer) >= max_seq_len:
-                answer = answer[:max_seq_len - 1] + [self.tokenizer.eos_id]
-                prefix = []
+                answer = answer[:max_seq_len - 1]
+                prefix = [self.tokenizer.bos_id]
             else:
-                prefix = prefix[-(max_seq_len - len(answer)):]
+                room = max_seq_len - len(answer)
+                prefix = [self.tokenizer.bos_id] + prompt_ids[-max(0, room - 1):]
             ids = prefix + answer
             labels = [-100] * len(prefix) + answer
             self.examples.append((ids, labels))
