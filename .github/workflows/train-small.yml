@@ -72,8 +72,23 @@ jobs:
           python -m inference.generate --checkpoint checkpoints/ycai-small.pt --prompt "Объясни, что такое искусственный интеллект:" --tokens 120
       - name: Export the original YCAI model to ONNX
         run: |
-          pip install 'onnx>=1.16,<2'
+          pip install 'onnx>=1.16,<2' 'onnxruntime>=1.18,<2'
           python -m inference.export_onnx --checkpoint checkpoints/ycai-small.pt --out app/src/main/assets/ycai-small.onnx
+      - name: Verify the exact ONNX input and output shapes
+        run: |
+          python - <<'PY'
+          import numpy as np
+          import onnxruntime as ort
+          path = "app/src/main/assets/ycai-small.onnx"
+          session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
+          inputs = session.get_inputs()
+          assert len(inputs) == 1 and inputs[0].name == "input_ids", inputs
+          assert inputs[0].shape == [1, 64], inputs[0].shape
+          outputs = session.run(None, {"input_ids": np.ones((1, 64), dtype=np.int64)})
+          assert outputs[0].shape == (1, 64, 260), outputs[0].shape
+          assert np.isfinite(outputs[0]).all(), "ONNX returned non-finite logits"
+          print("ONNX runtime validation passed: input=[1,64], logits=[1,64,260]")
+          PY
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
