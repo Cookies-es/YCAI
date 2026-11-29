@@ -12,7 +12,8 @@ import kotlin.random.Random
 
 /**
  * Runs YCAI's exported ONNX checkpoint locally on Android.
- * No network, server, remote API, or third-party model is used.
+ * The ONNX export uses a fixed 64-token sequence because PyTorch's legacy
+ * Transformer exporter can bake sequence dimensions into attention Reshape nodes.
  */
 class YcaiLocalModel(context: Context) : AutoCloseable {
     private val environment = OrtEnvironment.getEnvironment()
@@ -20,10 +21,9 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
 
     init {
         val modelFile = File(context.cacheDir, "ycai-small.onnx")
-        if (!modelFile.exists()) {
-            context.assets.open("ycai-small.onnx").use { input ->
-                modelFile.outputStream().use { output -> input.copyTo(output) }
-            }
+        // Always refresh the cached file so an app update cannot keep an older model.
+        context.assets.open("ycai-small.onnx").use { input ->
+            modelFile.outputStream().use { output -> input.copyTo(output) }
         }
         session = environment.createSession(modelFile.absolutePath, OrtSession.SessionOptions())
     }
@@ -35,8 +35,14 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
         val generated = ByteArrayOutputStream()
         repeat(maxNewTokens.coerceIn(1, 160)) {
             val contextIds = input.takeLast(MAX_CONTEXT).map { it.toLong() }.toLongArray()
+
+            // Keep the ONNX input at the exact exported shape [1, MAX_CONTEXT].
+            // Right-side padding is safe here: the causal mask prevents padded
+            // future positions from affecting the logits at the last real token.
+            val paddedIds = LongArray(MAX_CONTEXT)
+            contextIds.copyInto(paddedIds, destinationOffset = 0)
             val tensor = OnnxTensor.createTensor(
-                environment, LongBuffer.wrap(contextIds), longArrayOf(1, contextIds.size.toLong())
+                environment, LongBuffer.wrap(paddedIds), longArrayOf(1, MAX_CONTEXT.toLong())
             )
             val result = try {
                 session.run(mapOf("input_ids" to tensor))
@@ -46,7 +52,7 @@ class YcaiLocalModel(context: Context) : AutoCloseable {
             try {
                 val logitsTensor = result[0] as OnnxTensor
                 val logits = logitsTensor.floatBuffer
-                val offset = contextIds.size * VOCAB_SIZE - VOCAB_SIZE
+                val offset = (contextIds.size - 1) * VOCAB_SIZE
                 val next = sample(logits, offset)
                 if (next == EOS_ID) return generated.toString("UTF-8")
                 if (next in 0..255) generated.write(next)
