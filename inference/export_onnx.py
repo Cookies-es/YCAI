@@ -21,6 +21,8 @@ def main():
     args = parser.parse_args()
     model, payload = load_checkpoint(args.checkpoint, "cpu")
     model.eval()
+    # Force the decomposed attention path; the fused native fast path is not exportable.
+    torch.backends.mha.set_fastpath_enabled(False)
     output = Path(args.out)
     output.parent.mkdir(parents=True, exist_ok=True)
     sample = torch.ones((1, min(8, model.config.max_seq_len)), dtype=torch.long)
