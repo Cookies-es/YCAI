@@ -155,7 +155,7 @@ private fun TopBar(onNewChat: () -> Unit) {
     ) {
         Box(
             Modifier.size(42.dp).clip(RoundedCornerShape(14.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFD8FF83), Lime, Color(0xFF8FCA42))),
+                .background(Brush.linearGradient(listOf(Color(0xFFD8FF83), Lime, Color(0xFF8FCA42)))),
             contentAlignment = Alignment.Center
         ) { Text("Y", color = Ink, fontSize = 23.sp, fontWeight = FontWeight.Black) }
         Spacer(Modifier.width(11.dp))
