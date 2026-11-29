@@ -1,6 +1,7 @@
 import json
 import pytest
 from ycai.sft_data import SFTDataset, collate_sft
+from ycai.tokenizer import BOS_ID, EOS_ID
 
 def test_sft_masks_prompt_and_pads(tmp_path):
     path = tmp_path / "train.jsonl"
@@ -8,10 +9,20 @@ def test_sft_masks_prompt_and_pads(tmp_path):
     dataset = SFTDataset(str(path), max_seq_len=64)
     ids, labels = dataset[0]
     assert len(ids) == len(labels)
-    assert (labels == -100).any()
-    assert (labels != -100).any()
+    assert ids[0].item() == BOS_ID
+    assert (labels == -100).any() and (labels != -100).any()
+    assert labels[-1].item() == EOS_ID
     x, y = collate_sft([dataset[0], dataset[0]])
     assert x.shape == y.shape and x.shape[0] == 2
+
+def test_sft_preserves_bos_for_long_answer(tmp_path):
+    path = tmp_path / "long.jsonl"
+    path.write_text(json.dumps({"instruction":"x","response":"a" * 100}, ensure_ascii=False)+"\n", encoding="utf-8")
+    ids, labels = SFTDataset(str(path), max_seq_len=32)[0]
+    assert ids[0].item() == BOS_ID
+    assert labels[0].item() == -100
+    assert (labels[1:] != -100).all()
+    assert len(ids) == 32
 
 def test_sft_rejects_bad_jsonl(tmp_path):
     path = tmp_path / "bad.jsonl"
