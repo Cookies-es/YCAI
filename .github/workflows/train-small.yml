@@ -1,6 +1,10 @@
 name: YCAI small from-scratch training
 
 on:
+  push:
+    branches: ["master"]
+    paths:
+      - ".github/workflows/train-small.yml"
   workflow_dispatch:
     inputs:
       steps:
