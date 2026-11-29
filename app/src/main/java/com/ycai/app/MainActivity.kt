@@ -92,7 +92,7 @@ private fun loadMemories(context: android.content.Context): List<String> {
 
 private fun saveMemories(context: android.content.Context, memories: List<String>) {
     val array = JSONArray()
-    memories.forEach(array::put)
+    memories.forEach { array.put(it) }
     context.getSharedPreferences(PREFS, 0).edit().putString("memories", array.toString()).apply()
 }
 
@@ -124,7 +124,7 @@ fun YcaiApp() {
                 modelStatus = "Копирую файл модели…"
                 try {
                     val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
-                    val modelFile = File(modelsDir, "selected-model.gguf")
+                    val modelFile = File(modelsDir, "model-${System.currentTimeMillis()}.gguf")
                     withContext(Dispatchers.IO) {
                         val source = context.contentResolver.openInputStream(uri)
                             ?: error("Не удалось открыть выбранный файл")
