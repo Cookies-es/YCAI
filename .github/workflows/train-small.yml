@@ -35,7 +35,8 @@ jobs:
       - name: Install CPU training dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install 'torch>=2.2,<3' 'datasets>=3,<5' 'pyarrow>=17,<24'
+          pip install --index-url https://download.pytorch.org/whl/cpu 'torch>=2.2,<3'
+          pip install 'datasets>=3,<5' 'pyarrow>=17,<24'
       - name: Stream a bounded CC0 Russian educational corpus
         run: |
           python -m training.download_hf_corpus --max-bytes "$((${{ inputs.max_corpus_mb }} * 1000000))"
