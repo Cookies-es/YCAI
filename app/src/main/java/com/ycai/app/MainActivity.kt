@@ -29,7 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.launch
 
 private val Ink = Color(0xFF10131D)
@@ -55,8 +54,6 @@ enum class Screen(val title: String) {
 
 @Composable
 fun YcaiApp() {
-    val context = LocalContext.current
-    var session by remember { mutableStateOf(AuthRepository.loadSession(context)) }
     var screen by remember { mutableStateOf(Screen.CHAT) }
     var input by remember { mutableStateOf("") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
@@ -65,9 +62,6 @@ fun YcaiApp() {
         primary = Lime, onPrimary = Ink, background = Ink,
         surface = Panel, onSurface = MainText, onBackground = MainText
     )) {
-        if (session == null) {
-            AuthScreen(onAuthenticated = { session = it })
-        } else {
         Scaffold(
             containerColor = Ink,
             bottomBar = {
@@ -96,18 +90,11 @@ fun YcaiApp() {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                TopBar(
-                    onNewChat = {
-                        messages.clear()
-                        input = ""
-                        screen = Screen.CHAT
-                    },
-                    onLogout = {
-                        AuthRepository.clearSession(context)
-                        session = null
-                        messages.clear()
-                    }
-                )
+                TopBar(onNewChat = {
+                    messages.clear()
+                    input = ""
+                    screen = Screen.CHAT
+                })
                 when (screen) {
                     Screen.CHAT -> ChatScreen(
                         messages, input, { input = it },
@@ -116,7 +103,7 @@ fun YcaiApp() {
                             if (q.isNotEmpty()) {
                                 messages.add(ChatMessage(q, true))
                                 messages.add(ChatMessage(
-                                    "Я получил сообщение. Сейчас YCAI работает в демонстрационном режиме — подключение языковой модели будет следующим этапом.",
+                                    "Сообщение добавлено в локальный чат. Чтобы YCAI мог генерировать ответы без сервера, приложению нужна встроенная локальная языковая модель. Она пока не включена.",
                                     false
                                 ))
                                 input = ""
@@ -125,7 +112,7 @@ fun YcaiApp() {
                         onSuggestion = { q ->
                             messages.add(ChatMessage(q, true))
                             messages.add(ChatMessage(
-                                "Хорошая тема! Пока я работаю в демо-режиме и не подключён к языковой модели. Настоящий AI Engine добавим следующим этапом.",
+                                "Запрос добавлен в локальный чат. Локальная языковая модель пока не подключена, поэтому я ещё не могу сформировать содержательный ответ.",
                                 false
                             ))
                         }
@@ -156,13 +143,11 @@ fun YcaiApp() {
                     )
                 }
             }
-        }
-        }
     }
 }
 
 @Composable
-private fun TopBar(onNewChat: () -> Unit, onLogout: () -> Unit) {
+private fun TopBar(onNewChat: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 15.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -175,21 +160,12 @@ private fun TopBar(onNewChat: () -> Unit, onLogout: () -> Unit) {
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text("YCAI", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(6.dp).background(Color(0xFFFFC66D), CircleShape))
-                Spacer(Modifier.width(6.dp))
-                Text("Демо-режим", color = Muted, fontSize = 11.sp)
-            }
+            Text("Локальный режим", color = Muted, fontSize = 11.sp)
         }
         IconButton(
             onClick = onNewChat,
             modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
         ) { Icon(Icons.Default.AddComment, "Новый чат", tint = MainText) }
-        Spacer(Modifier.width(7.dp))
-        IconButton(
-            onClick = onLogout,
-            modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Panel)
-        ) { Icon(Icons.Default.Logout, "Выйти из аккаунта", tint = Muted) }
     }
 }
 
