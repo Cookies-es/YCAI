@@ -9,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -16,6 +17,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -146,67 +148,100 @@ private fun TopBar(onNewChat: () -> Unit) {
 
 @Composable
 private fun ChatPage() {
-    Column(Modifier.fillMaxSize()) {
-        LazyColumn(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(17.dp)
+    data class ChatMessage(val text: String, val fromUser: Boolean)
+    var endpoint by remember { mutableStateOf("") }
+    var apiKey by remember { mutableStateOf("") }
+    var draft by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val messages = remember { mutableStateListOf<ChatMessage>() }
+    val scope = rememberCoroutineScope()
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Card(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            colors = CardDefaults.cardColors(containerColor = Surface),
+            border = BorderStroke(1.dp, Stroke),
+            shape = RoundedCornerShape(16.dp)
         ) {
-            item {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(27.dp).clip(CircleShape).background(Color(0xFF211A38)), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = Violet, modifier = Modifier.size(15.dp))
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    Text("YCAI ASSISTANT", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-                }
-            }
-            item {
-                Spacer(Modifier.height(9.dp))
-                Text("Твой интеллект.", color = MainText, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-                Text("Твои возможности.", color = Violet, fontSize = 34.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp)
-                Spacer(Modifier.height(9.dp))
-                Text("Пространство для идей, кода и открытий.", color = Muted, fontSize = 14.sp, lineHeight = 21.sp)
-            }
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(23.dp),
-                    colors = CardDefaults.cardColors(containerColor = Surface),
-                    border = BorderStroke(1.dp, Stroke)
-                ) {
-                    Column(Modifier.padding(17.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            BrandMark(35.dp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text("YCAI CORE", color = MainText, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                                Text("Собственная модель", color = Muted, fontSize = 10.sp)
-                            }
-                            Text("v0.2", color = Violet, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Spacer(Modifier.height(15.dp))
-                        Text(
-                            "Сейчас создаётся собственная нейросеть YCAI. Чат станет доступен, когда модель научится генерировать осмысленные ответы и будет подключена к приложению.",
-                            color = Muted, fontSize = 12.sp, lineHeight = 19.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(7.dp).background(Color(0xFFFFC56E), CircleShape))
-                            Spacer(Modifier.width(7.dp))
-                            Text("Модель пока не обучена", color = Color(0xFFFFC56E), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
-            item {
-                Text("ПОПРОБУЙ ПОЗЖЕ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-                SuggestionCard(Icons.Default.Code, "Помощь с программированием", "Разобраться в коде и найти ошибки", Blue)
-                SuggestionCard(Icons.Default.Lightbulb, "Новые идеи", "Придумать проект или развить задумку", Violet)
-                SuggestionCard(Icons.Default.School, "Обучение и объяснения", "Разобрать сложную тему простыми словами", Mint)
+            Column(Modifier.padding(12.dp)) {
+                Text("ПОДКЛЮЧЕНИЕ К СЕРВЕРУ", color = Muted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                OutlinedTextField(
+                    value = endpoint, onValueChange = { endpoint = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("HTTPS адрес API") },
+                    placeholder = { Text("https://ai.example.com") }
+                )
+                OutlinedTextField(
+                    value = apiKey, onValueChange = { apiKey = it },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true,
+                    label = { Text("API-ключ (не публикуй его)") }
+                )
+                Text("Ключ хранится только в памяти экрана и не вшит в APK.", color = Muted, fontSize = 10.sp)
             }
         }
-        ComposerDisabled()
+        LazyColumn(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentPadding = PaddingValues(vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (messages.isEmpty()) {
+                item {
+                    Column(Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                        BrandMark(48.dp)
+                        Spacer(Modifier.height(12.dp))
+                        Text("YCAI готова к подключению", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text("Укажи адрес своего сервера с обученной моделью.", color = Muted, fontSize = 12.sp, textAlign = TextAlign.Center)
+                    }
+                }
+            }
+            items(messages.size) { index ->
+                val message = messages[index]
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
+                    Box(
+                        Modifier.widthIn(max = 300.dp).clip(RoundedCornerShape(16.dp))
+                            .background(if (message.fromUser) Color(0xFF29203F) else Surface)
+                            .padding(12.dp)
+                    ) { Text(message.text, color = MainText, fontSize = 13.sp, lineHeight = 19.sp) }
+                }
+            }
+            if (busy) item { Text("YCAI формирует ответ…", color = Muted, fontSize = 11.sp) }
+            error?.let { problem -> item { Text(problem, color = Color(0xFFFF9A9A), fontSize = 11.sp) } }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = draft, onValueChange = { draft = it },
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Напиши сообщение…") },
+                enabled = !busy, maxLines = 4
+            )
+            Spacer(Modifier.width(8.dp))
+            IconButton(
+                enabled = !busy && draft.isNotBlank(),
+                onClick = {
+                    val prompt = draft.trim()
+                    draft = ""
+                    error = null
+                    messages.add(ChatMessage(prompt, true))
+                    busy = true
+                    scope.launch {
+                        try {
+                            val answer = YcaiApi.generate(endpoint, apiKey, prompt)
+                            messages.add(ChatMessage(answer, false))
+                        } catch (e: Exception) {
+                            error = e.message ?: "Не удалось связаться с сервером."
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+                modifier = Modifier.size(48.dp).clip(CircleShape).background(Violet)
+            ) { Icon(Icons.Default.Send, contentDescription = "Отправить", tint = Color.White) }
+        }
     }
 }
 
