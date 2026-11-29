@@ -3,6 +3,8 @@ package com.ycai.app
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,12 +26,23 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.arm.aichat.AiChat
+import com.arm.aichat.InferenceEngine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
 
 private val Ink = Color(0xFF10131D)
 private val Panel = Color(0xFF191E2B)
@@ -38,6 +51,7 @@ private val Lime = Color(0xFFC8FF59)
 private val MainText = Color(0xFFF4F6F0)
 private val Muted = Color(0xFF9AA4B5)
 private val Stroke = Color(0xFF30394B)
+private const val PREFS = "ycai_local_data"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -48,15 +62,120 @@ class MainActivity : ComponentActivity() {
 
 data class ChatMessage(val text: String, val fromUser: Boolean)
 enum class Screen(val title: String) {
-    CHAT("Чат"), MEMORY("Память"), LEARN("Обучение"),
-    KNOWLEDGE("Знания"), SETTINGS("Настройки")
+    CHAT("Чат"), MEMORY("Память"), SETTINGS("Настройки")
+}
+
+private fun loadMessages(context: android.content.Context): List<ChatMessage> {
+    return runCatching {
+        val array = JSONArray(context.getSharedPreferences(PREFS, 0).getString("messages", "[]"))
+        buildList {
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                add(ChatMessage(item.optString("text"), item.optBoolean("user")))
+            }
+        }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveMessages(context: android.content.Context, messages: List<ChatMessage>) {
+    val array = JSONArray()
+    messages.forEach { array.put(JSONObject().put("text", it.text).put("user", it.fromUser)) }
+    context.getSharedPreferences(PREFS, 0).edit().putString("messages", array.toString()).apply()
+}
+
+private fun loadMemories(context: android.content.Context): List<String> {
+    return runCatching {
+        val array = JSONArray(context.getSharedPreferences(PREFS, 0).getString("memories", "[]"))
+        buildList { for (i in 0 until array.length()) add(array.optString(i)) }
+    }.getOrDefault(emptyList())
+}
+
+private fun saveMemories(context: android.content.Context, memories: List<String>) {
+    val array = JSONArray()
+    memories.forEach(array::put)
+    context.getSharedPreferences(PREFS, 0).edit().putString("memories", array.toString()).apply()
 }
 
 @Composable
 fun YcaiApp() {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences(PREFS, 0) }
+    val scope = rememberCoroutineScope()
+    val engine = remember { AiChat.getInferenceEngine(context.applicationContext) }
+    val engineState by engine.state.collectAsState()
+
     var screen by remember { mutableStateOf(Screen.CHAT) }
     var input by remember { mutableStateOf("") }
-    val messages = remember { mutableStateListOf<ChatMessage>() }
+    var modelPath by remember { mutableStateOf(prefs.getString("model_path", "") ?: "") }
+    var modelStatus by remember { mutableStateOf(if (modelPath.isBlank()) "Модель не выбрана" else "Проверяю модель…") }
+    var importing by remember { mutableStateOf(false) }
+    var maxTokens by remember { mutableFloatStateOf(prefs.getInt("max_tokens", 512).toFloat()) }
+    var systemPrompt by remember {
+        mutableStateOf(prefs.getString("system_prompt",
+            "Ты YCAI — полезный, точный и дружелюбный ИИ-помощник. Отвечай полно, по существу и на языке пользователя. Если не уверен — прямо скажи об этом. Для программирования давай рабочие примеры и объясняй решения.") ?: "")
+    }
+    val messages = remember { mutableStateListOf<ChatMessage>().apply { addAll(loadMessages(context)) } }
+    val memories = remember { mutableStateListOf<String>().apply { addAll(loadMemories(context)) } }
+
+    val modelPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                importing = true
+                modelStatus = "Копирую файл модели…"
+                try {
+                    val modelsDir = File(context.filesDir, "models").apply { mkdirs() }
+                    val modelFile = File(modelsDir, "selected-model.gguf")
+                    withContext(Dispatchers.IO) {
+                        val source = context.contentResolver.openInputStream(uri)
+                            ?: error("Не удалось открыть выбранный файл")
+                        source.use { inputStream ->
+                            modelFile.outputStream().use { output -> inputStream.copyTo(output) }
+                        }
+                    }
+                    modelPath = modelFile.absolutePath
+                    prefs.edit().putString("model_path", modelPath).apply()
+                    modelStatus = "Файл скопирован. Загружаю модель…"
+                } catch (e: Exception) {
+                    modelStatus = "Ошибка импорта: ${e.message ?: "неизвестная ошибка"}"
+                } finally {
+                    importing = false
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(modelPath) {
+        if (modelPath.isBlank()) {
+            modelStatus = "Модель не выбрана"
+        } else {
+            try {
+                modelStatus = "Ожидаю запуск движка…"
+                val state = engine.state.first {
+                    it is InferenceEngine.State.Initialized ||
+                        it is InferenceEngine.State.ModelReady ||
+                        it is InferenceEngine.State.Error
+                }
+                if (state is InferenceEngine.State.ModelReady) {
+                    withContext(Dispatchers.IO) { engine.cleanUp() }
+                } else if (state is InferenceEngine.State.Error) {
+                    withContext(Dispatchers.IO) { engine.cleanUp() }
+                }
+                modelStatus = "Загружаю локальную модель…"
+                engine.loadModel(modelPath)
+                engine.setSystemPrompt(systemPrompt)
+                modelStatus = "Модель готова к работе"
+            } catch (e: Exception) {
+                modelStatus = "Не удалось загрузить модель: ${e.message ?: "проверь GGUF-файл"}"
+            }
+        }
+    }
+
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
+        saveMessages(context, messages)
+    }
+    LaunchedEffect(memories.size, memories.joinToString("|")) {
+        saveMemories(context, memories)
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Lime, onPrimary = Ink, background = Ink,
@@ -69,8 +188,6 @@ fun YcaiApp() {
                     val tabs = listOf(
                         Screen.CHAT to Icons.Default.ChatBubbleOutline,
                         Screen.MEMORY to Icons.Default.PsychologyAlt,
-                        Screen.LEARN to Icons.Default.AutoAwesome,
-                        Screen.KNOWLEDGE to Icons.Default.FolderOpen,
                         Screen.SETTINGS to Icons.Default.Settings
                     )
                     tabs.forEach { (tab, icon) ->
@@ -90,56 +207,79 @@ fun YcaiApp() {
             }
         ) { padding ->
             Column(Modifier.fillMaxSize().padding(padding)) {
-                TopBar(onNewChat = {
-                    messages.clear()
-                    input = ""
-                    screen = Screen.CHAT
-                })
+                TopBar(
+                    status = if (engineState is InferenceEngine.State.ModelReady) "Локальный ИИ активен" else modelStatus,
+                    onNewChat = {
+                        messages.clear()
+                        input = ""
+                        screen = Screen.CHAT
+                    }
+                )
                 when (screen) {
                     Screen.CHAT -> ChatScreen(
-                        messages, input, { input = it },
+                        messages = messages,
+                        input = input,
+                        onInput = { input = it },
                         onSend = {
                             val q = input.trim()
                             if (q.isNotEmpty()) {
                                 messages.add(ChatMessage(q, true))
-                                messages.add(ChatMessage(
-                                    "Сообщение добавлено в локальный чат. Чтобы YCAI мог генерировать ответы без сервера, приложению нужна встроенная локальная языковая модель. Она пока не включена.",
-                                    false
-                                ))
+                                val answerIndex = messages.size
+                                messages.add(ChatMessage("", false))
                                 input = ""
+                                if (engineState is InferenceEngine.State.ModelReady) {
+                                    val memoryContext = memories.joinToString("\n") { "- $it" }
+                                    val prompt = if (memoryContext.isBlank()) q else
+                                        "Сохранённая память о пользователе:\n$memoryContext\n\nЗапрос пользователя:\n$q"
+                                    scope.launch {
+                                        try {
+                                            val answer = StringBuilder()
+                                            engine.sendUserPrompt(prompt, maxTokens.toInt()).collect { token ->
+                                                answer.append(token)
+                                                if (answerIndex < messages.size) {
+                                                    messages[answerIndex] = ChatMessage(answer.toString(), false)
+                                                }
+                                            }
+                                            if (answer.isEmpty() && answerIndex < messages.size) {
+                                                messages[answerIndex] = ChatMessage("Модель не вернула текст. Попробуй другой запрос или проверь совместимость модели.", false)
+                                            }
+                                        } catch (e: Exception) {
+                                            if (answerIndex < messages.size) {
+                                                messages[answerIndex] = ChatMessage("Ошибка генерации: ${e.message ?: "не удалось получить ответ"}", false)
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    messages[answerIndex] = ChatMessage(
+                                        "Сначала выбери GGUF-модель в разделе «Настройки». Сейчас в приложении есть движок ИИ, но без файла весов ему нечего запускать.",
+                                        false
+                                    )
+                                }
                             }
-                        },
-                        onSuggestion = { q ->
-                            messages.add(ChatMessage(q, true))
-                            messages.add(ChatMessage(
-                                "Запрос добавлен в локальный чат. Локальная языковая модель пока не подключена, поэтому я ещё не могу сформировать содержательный ответ.",
-                                false
-                            ))
                         }
                     )
-                    Screen.MEMORY -> FeatureScreen(
-                        Icons.Default.PsychologyAlt, "Память YCAI",
-                        "Контекст, который помогает ИИ лучше понимать твои задачи.",
-                        listOf("Управление сохранёнными фактами", "Настройка того, что можно запоминать", "Просмотр и удаление отдельных записей"),
-                        "Память пока не подключена. Никакие факты не сохраняются."
+                    Screen.MEMORY -> MemoryScreen(
+                        memories = memories,
+                        onAdd = { fact ->
+                            if (fact.isNotBlank()) memories.add(fact.trim())
+                        },
+                        onDelete = { memories.removeAt(it) }
                     )
-                    Screen.LEARN -> FeatureScreen(
-                        Icons.Default.AutoAwesome, "Обучение",
-                        "Создавай собственную базу примеров для улучшения ответов.",
-                        listOf("Примеры вопрос — ответ", "Оценка полезности ответов", "Экспорт набора данных"),
-                        "Это будущий интерфейс подготовки данных, а не обучение модели прямо на телефоне."
-                    )
-                    Screen.KNOWLEDGE -> FeatureScreen(
-                        Icons.Default.FolderOpen, "База знаний",
-                        "Материалы и документы, к которым YCAI сможет обращаться.",
-                        listOf("Добавление PDF и TXT", "Индексация содержимого", "Поиск по документам (RAG)"),
-                        "Загрузка и поиск по документам пока не реализованы."
-                    )
-                    Screen.SETTINGS -> FeatureScreen(
-                        Icons.Default.Tune, "Настройки",
-                        "Управление поведением, подключениями и приватностью.",
-                        listOf("Выбор локальной модели", "Параметры генерации", "Приватность и хранение данных", "Внешний вид приложения"),
-                        "Настройки и выбор локальной модели будут добавлены следующим этапом."
+                    Screen.SETTINGS -> SettingsScreen(
+                        modelPath = modelPath,
+                        modelStatus = modelStatus,
+                        importing = importing,
+                        onPickModel = { modelPicker.launch(arrayOf("*/*")) },
+                        maxTokens = maxTokens,
+                        onMaxTokens = {
+                            maxTokens = it
+                            prefs.edit().putInt("max_tokens", it.toInt()).apply()
+                        },
+                        systemPrompt = systemPrompt,
+                        onSystemPrompt = {
+                            systemPrompt = it
+                            prefs.edit().putString("system_prompt", it).apply()
+                        }
                     )
                 }
             }
@@ -148,7 +288,7 @@ fun YcaiApp() {
 }
 
 @Composable
-private fun TopBar(onNewChat: () -> Unit) {
+private fun TopBar(status: String, onNewChat: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 15.dp, bottom = 13.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -161,7 +301,7 @@ private fun TopBar(onNewChat: () -> Unit) {
         Spacer(Modifier.width(11.dp))
         Column(Modifier.weight(1f)) {
             Text("YCAI", color = MainText, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text("Локальный режим", color = Muted, fontSize = 11.sp)
+            Text(status, color = Muted, fontSize = 10.sp, maxLines = 1)
         }
         IconButton(
             onClick = onNewChat,
@@ -175,17 +315,26 @@ private fun ChatScreen(
     messages: List<ChatMessage>,
     input: String,
     onInput: (String) -> Unit,
-    onSend: () -> Unit,
-    onSuggestion: (String) -> Unit
+    onSend: () -> Unit
 ) {
     val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    LaunchedEffect(messages.size) {
+    LaunchedEffect(messages.size, messages.lastOrNull()?.text) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex)
     }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         if (messages.isEmpty()) {
-            WelcomeContent(onSuggestion, Modifier.weight(1f))
+            Column(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.Center) {
+                Box(
+                    Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Raised),
+                    contentAlignment = Alignment.Center
+                ) { Icon(Icons.Default.AutoAwesome, null, tint = Lime, modifier = Modifier.size(27.dp)) }
+                Spacer(Modifier.height(22.dp))
+                Text("Привет, я YCAI.", color = MainText, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(8.dp))
+                Text("Локальный ИИ-помощник. Выбери модель в настройках и задавай вопросы.", color = Muted, fontSize = 15.sp, lineHeight = 23.sp)
+                Spacer(Modifier.height(20.dp))
+                Text("Поддерживаются модели в формате GGUF.", color = Lime, fontSize = 12.sp)
+            }
         } else {
             LazyColumn(
                 state = listState,
@@ -196,68 +345,14 @@ private fun ChatScreen(
                 itemsIndexed(messages, key = { index, _ -> index }) { _, message -> MessageRow(message) }
             }
         }
-        MessageComposer(input, onInput) {
-            onSend()
-            scope.launch { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.lastIndex) }
-        }
+        MessageComposer(input, onInput, onSend)
         Spacer(Modifier.height(10.dp))
         Text(
-            "YCAI может ошибаться. Проверяй важную информацию.",
+            "Ответы создаются локальной моделью и могут содержать ошибки.",
             color = Color(0xFF687386), fontSize = 10.sp,
             modifier = Modifier.fillMaxWidth().padding(bottom = 7.dp),
-            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            textAlign = TextAlign.Center
         )
-    }
-}
-
-@Composable
-private fun WelcomeContent(onSuggestion: (String) -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.Center) {
-        Box(
-            Modifier.size(54.dp).clip(RoundedCornerShape(18.dp)).background(Raised),
-            contentAlignment = Alignment.Center
-        ) { Icon(Icons.Default.AutoAwesome, null, tint = Lime, modifier = Modifier.size(27.dp)) }
-        Spacer(Modifier.height(22.dp))
-        Text("Привет, я YCAI.", color = MainText, fontSize = 30.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Твой AI-помощник для идей, учёбы и проектов. С чего начнём?",
-            color = Muted, fontSize = 15.sp, lineHeight = 23.sp
-        )
-        Spacer(Modifier.height(26.dp))
-        Text("ПОПРОБУЙ СПРОСИТЬ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
-        Spacer(Modifier.height(12.dp))
-        SuggestionCard(Icons.Default.Code, "Помоги с программированием", "Разберём код или найдём ошибку") {
-            onSuggestion("Помоги мне с программированием")
-        }
-        Spacer(Modifier.height(9.dp))
-        SuggestionCard(Icons.Default.Lightbulb, "Придумай идею", "Для приложения, проекта или стартапа") {
-            onSuggestion("Помоги придумать идею для проекта")
-        }
-        Spacer(Modifier.height(9.dp))
-        SuggestionCard(Icons.Default.School, "Объясни сложную тему", "Просто, понятно и по шагам") {
-            onSuggestion("Объясни мне сложную тему простыми словами")
-        }
-    }
-}
-
-@Composable
-private fun SuggestionCard(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
-        color = Panel, shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, Stroke)
-    ) {
-        Row(Modifier.padding(horizontal = 14.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = Lime, modifier = Modifier.size(21.dp))
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, color = MainText, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(3.dp))
-                Text(subtitle, color = Muted, fontSize = 11.sp)
-            }
-            Icon(Icons.Default.ArrowForward, null, tint = Muted, modifier = Modifier.size(16.dp))
-        }
     }
 }
 
@@ -283,7 +378,7 @@ private fun MessageRow(message: ChatMessage) {
             Column(Modifier.weight(1f)) {
                 Text("YCAI", color = MainText, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(5.dp))
-                Text(message.text, color = Color(0xFFDCE1E9), fontSize = 14.sp, lineHeight = 22.sp)
+                Text(message.text.ifBlank { "Думаю…" }, color = Color(0xFFDCE1E9), fontSize = 14.sp, lineHeight = 22.sp)
             }
         }
     }
@@ -324,51 +419,109 @@ private fun MessageComposer(value: String, onValueChange: (String) -> Unit, onSe
 }
 
 @Composable
-private fun FeatureScreen(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    features: List<String>,
-    note: String
+private fun MemoryScreen(
+    memories: List<String>,
+    onAdd: (String) -> Unit,
+    onDelete: (Int) -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp)
-    ) {
-        Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(52.dp).clip(RoundedCornerShape(17.dp)).background(Raised), contentAlignment = Alignment.Center) {
-                Icon(icon, null, tint = Lime, modifier = Modifier.size(26.dp))
-            }
-            Spacer(Modifier.width(14.dp))
-            Column {
-                Text(title, color = MainText, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                Text("В разработке", color = Color(0xFFFFC66D), fontSize = 11.sp)
-            }
-        }
-        Text(subtitle, color = Muted, fontSize = 14.sp, lineHeight = 22.sp)
-        Surface(color = Panel, shape = RoundedCornerShape(20.dp), border = BorderStroke(1.dp, Stroke)) {
-            Column(Modifier.padding(18.dp)) {
-                Text("ВОЗМОЖНОСТИ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.3.sp)
-                Spacer(Modifier.height(15.dp))
-                features.forEachIndexed { index, feature ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(Raised), contentAlignment = Alignment.Center) {
-                            Text("${index + 1}", color = Lime, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+    var draft by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Память YCAI", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Text("Добавляй факты и предпочтения. YCAI будет учитывать их при следующих запросах.", color = Muted, fontSize = 13.sp, lineHeight = 20.sp)
+        OutlinedTextField(
+            value = draft, onValueChange = { draft = it },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Например: я изучаю Kotlin и Android") },
+            minLines = 2,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = MainText, unfocusedTextColor = MainText,
+                focusedBorderColor = Lime, unfocusedBorderColor = Stroke,
+                focusedLabelColor = Lime, cursorColor = Lime
+            )
+        )
+        Button(
+            onClick = { onAdd(draft); draft = "" },
+            enabled = draft.isNotBlank(),
+            colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)
+        ) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(6.dp)); Text("Сохранить факт") }
+        Text("СОХРАНЁННЫЕ ФАКТЫ · ${memories.size}", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            itemsIndexed(memories) { index, fact ->
+                Surface(color = Panel, shape = RoundedCornerShape(14.dp), border = BorderStroke(1.dp, Stroke)) {
+                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(fact, Modifier.weight(1f), color = MainText, fontSize = 13.sp, lineHeight = 19.sp)
+                        IconButton(onClick = { onDelete(index) }) {
+                            Icon(Icons.Default.DeleteOutline, "Удалить", tint = Muted)
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Text(feature, color = MainText, fontSize = 13.sp, lineHeight = 19.sp)
                     }
-                    if (index != features.lastIndex) Spacer(Modifier.height(15.dp))
                 }
             }
         }
-        Surface(color = Color(0xFF242B35), shape = RoundedCornerShape(14.dp)) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.Top) {
-                Icon(Icons.Default.Info, null, tint = Color(0xFFFFC66D), modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(10.dp))
-                Text(note, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    modelPath: String,
+    modelStatus: String,
+    importing: Boolean,
+    onPickModel: () -> Unit,
+    maxTokens: Float,
+    onMaxTokens: (Float) -> Unit,
+    systemPrompt: String,
+    onSystemPrompt: (String) -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
+    ) {
+        Text("Настройки", color = MainText, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Stroke)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Memory, null, tint = Lime)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Локальная модель", color = MainText, fontWeight = FontWeight.SemiBold)
+                }
+                Text(modelStatus, color = Muted, fontSize = 12.sp, lineHeight = 18.sp)
+                if (modelPath.isNotBlank()) Text(File(modelPath).name, color = Lime, fontSize = 11.sp, maxLines = 2)
+                Button(
+                    onClick = onPickModel,
+                    enabled = !importing,
+                    colors = ButtonDefaults.buttonColors(containerColor = Lime, contentColor = Ink)
+                ) {
+                    if (importing) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp, color = Ink)
+                    else Icon(Icons.Default.FolderOpen, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(if (importing) "Импорт…" else "Выбрать GGUF-файл")
+                }
+                Text("Модель хранится на устройстве. После импорта сеть не нужна. Для телефона лучше выбирать небольшие квантованные модели.", color = Muted, fontSize = 11.sp, lineHeight = 17.sp)
             }
         }
+        Surface(color = Panel, shape = RoundedCornerShape(18.dp), border = BorderStroke(1.dp, Stroke)) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Длина ответа", color = MainText, fontWeight = FontWeight.SemiBold)
+                Text("${maxTokens.toInt()} токенов максимум", color = Muted, fontSize = 12.sp)
+                Slider(
+                    value = maxTokens, onValueChange = onMaxTokens,
+                    valueRange = 128f..1024f,
+                    steps = 6,
+                    colors = SliderDefaults.colors(thumbColor = Lime, activeTrackColor = Lime)
+                )
+                Text("Большие ответы требуют больше времени и оперативной памяти.", color = Muted, fontSize = 11.sp)
+            }
+        }
+        Text("СИСТЕМНЫЕ ИНСТРУКЦИИ", color = Muted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = systemPrompt, onValueChange = onSystemPrompt,
+            modifier = Modifier.fillMaxWidth(),
+            minLines = 4,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedTextColor = MainText, unfocusedTextColor = MainText,
+                focusedBorderColor = Lime, unfocusedBorderColor = Stroke,
+                cursorColor = Lime
+            )
+        )
+        Text("Инструкции применяются при следующей загрузке модели.", color = Muted, fontSize = 11.sp)
     }
 }
