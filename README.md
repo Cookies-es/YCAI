@@ -58,21 +58,6 @@ python -m training.sft --checkpoint checkpoints/ycai-pretrained.pt --data datase
 
 This stage requires a valid pretrained YCAI checkpoint. It does not create useful language ability from random weights by itself. Keep validation examples separate from training examples and evaluate them independently.
 
-## Inference API (deployment scaffold)
-
-Install `requirements-server.txt`, place a trained checkpoint at `checkpoints/ycai-instruct.pt`, and configure a long random secret as `YCAI_API_KEY`:
-
-```bash
-pip install -r requirements-server.txt
-YCAI_CHECKPOINT=checkpoints/ycai-instruct.pt YCAI_API_KEY='replace-with-a-long-random-secret' uvicorn api.server:app --host 0.0.0.0 --port 8000
-```
-
-- `GET /health` reports whether a checkpoint loaded.
-- `POST /v1/generate` requires `Authorization: Bearer <key>`.
-- The API deliberately returns HTTP 503 when no trained checkpoint or API key is configured.
-- Do not expose this service publicly without HTTPS termination, secret management, request limits, monitoring, and an abuse-response plan.
-
-A Dockerfile is included as a starting point. The repository does not contain trained weights, a training corpus, hosting credentials, or a deployed public endpoint. Therefore this is not yet a publicly usable AI service.
 
 ## Android build
 
@@ -95,7 +80,3 @@ Do not treat a dataset as usable just because it is downloadable. Check the data
 
 Run `python -m training.evaluate_responses --checkpoint checkpoints/ycai-instruct.pt`. This creates `evaluation/report.jsonl` with model responses and review criteria. A human must fill `human_review` and `passed`; the script deliberately does not claim that an automatic keyword check proves safety or quality. Do not publish a model until the report has been reviewed and known failures are fixed.
 
-## Android server connection
-
-The Android chat now accepts a server HTTPS URL and API key on the chat screen. The key is kept in screen memory only and is not embedded in the APK. The app can connect only after you deploy the API and install a trained checkpoint. The current API key is a single shared server secret, suitable only for controlled testing behind HTTPS; a public multi-user launch still needs per-user authentication, abuse controls, monitoring, privacy disclosures, and a production security review.
-\n\n## Local inference architecture\n\n`inference/export_onnx.py` exports only the logits of the original PyTorch `YCAITransformer`. `app/src/main/java/com/ycai/app/YcaiLocalModel.kt` performs byte-token encoding, autoregressive sampling, and ONNX inference directly on Android. No model is downloaded at runtime. The first tokenizer is UTF-8 byte-level and is intentionally simple; improve tokenization and training data before expecting fluent Russian conversation.\n
